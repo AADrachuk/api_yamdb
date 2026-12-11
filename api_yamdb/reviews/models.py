@@ -8,6 +8,14 @@ from django.core.validators import (  # type: ignore
 )
 from django.db import models  # type: ignore
 
+from reviews.constants import (
+    CONF_CODE_MAX_LENGTH,
+    EMAIL_MAX_LENGTH,
+    NAME_MAX_LENGTH,
+    ROLE_MAX_LENGTH,
+    SLUG_MAX_LENGTH,
+)
+
 ROLE_CHOICES = (
     ('user', 'Пользователь'),
     ('moderator', 'Модератор'),
@@ -29,17 +37,28 @@ def validate_username(value):
 class User(AbstractUser):
     username = models.CharField(
         'Имя пользователя',
-        max_length=150,
+        max_length=NAME_MAX_LENGTH,
         unique=True,
         validators=(RegexValidator(r'^[\w.@+-]+\Z'), validate_username),
     )
-    email = models.EmailField('Электронная почта', max_length=254, unique=True)
+    email = models.EmailField(
+        'Электронная почта',
+        max_length=EMAIL_MAX_LENGTH,
+        unique=True)
     role = models.CharField(
-        'Роль', max_length=20, choices=ROLE_CHOICES, default='user',
+        'Роль',
+        max_length=ROLE_MAX_LENGTH,
+        choices=ROLE_CHOICES,
+        default='user',
     )
-    bio = models.TextField('Биография', blank=True)
+    bio = models.TextField(
+        'Биография',
+        blank=True
+    )
     confirmation_code = models.CharField(
-        'Код подтверждения', max_length=128, blank=True,
+        'Код подтверждения',
+        max_length=CONF_CODE_MAX_LENGTH,
+        blank=True,
     )
 
     @property
@@ -56,10 +75,13 @@ class User(AbstractUser):
 
 
 class Category(models.Model):
-    name = models.CharField('Название', max_length=256)
+    name = models.CharField(
+        'Название',
+        max_length=NAME_MAX_LENGTH
+    )
     slug = models.SlugField(
         'Идентификатор',
-        max_length=50,
+        max_length=SLUG_MAX_LENGTH,
         unique=True,
         validators=(SLUG_VALIDATOR,),
     )
@@ -74,10 +96,12 @@ class Category(models.Model):
 
 
 class Genre(models.Model):
-    name = models.CharField('Название', max_length=256)
+    name = models.CharField(
+        'Название',
+        max_length=NAME_MAX_LENGTH)
     slug = models.SlugField(
         'Идентификатор',
-        max_length=50,
+        max_length=SLUG_MAX_LENGTH,
         unique=True,
         validators=(SLUG_VALIDATOR,),
     )
@@ -92,9 +116,15 @@ class Genre(models.Model):
 
 
 class Title(models.Model):
-    name = models.CharField('Название', max_length=256)
+    name = models.CharField(
+        'Название',
+        max_length=NAME_MAX_LENGTH
+    )
     year = models.IntegerField('Год выпуска')
-    description = models.TextField('Описание', blank=True)
+    description = models.TextField(
+        'Описание',
+        blank=True
+    )
     category = models.ForeignKey(
         Category,
         on_delete=models.SET_NULL,
