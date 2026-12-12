@@ -1,6 +1,6 @@
 from rest_framework.permissions import (  # type: ignore
     SAFE_METHODS,
-    BasePermission
+    BasePermission,
 )
 
 
@@ -10,7 +10,7 @@ class IsAdminOrReadOnly(BasePermission):
     def has_permission(self, request, view):
         return (
             request.method in SAFE_METHODS
-            or (request.user.is_authenticated and request.user.is_admin)
+            or request.user.is_authenticated and request.user.is_admin
         )
 
 
@@ -18,7 +18,9 @@ class IsAdmin(BasePermission):
     """Доступ только для администратора."""
 
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.is_admin
+        return (
+            request.user.is_authenticated and request.user.is_admin
+        )
 
 
 class IsAuthorModeratorAdminOrReadOnly(BasePermission):
@@ -29,10 +31,9 @@ class IsAuthorModeratorAdminOrReadOnly(BasePermission):
         )
 
     def has_object_permission(self, request, view, obj):
-        if request.method in SAFE_METHODS:
-            return True
         return (
-            obj.author == request.user
+            request.method in SAFE_METHODS
+            or obj.author == request.user
             or request.user.is_moderator
             or request.user.is_admin
         )

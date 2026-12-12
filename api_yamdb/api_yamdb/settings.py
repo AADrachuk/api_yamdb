@@ -105,3 +105,7 @@ REST_FRAMEWORK = {
 DJOSER = {
     'TOKEN_MODEL': None,
 }
+
+
+DEFAULT_FROM_EMAIL = 'yamdb@example.com'
+SUBJECT_CONFIRMATION_CODE = 'Код подтверждения Yamdb'

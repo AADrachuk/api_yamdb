@@ -1,16 +1,14 @@
-import django_filters  # type: ignore
+from django.contrib.auth.tokens import default_token_generator  # type: ignore
 from django.core.mail import send_mail  # type: ignore
 from django.db.models import Avg  # type: ignore
 from django.shortcuts import get_object_or_404  # type: ignore
-from django.utils.crypto import get_random_string  # type: ignore
 from django_filters.rest_framework import DjangoFilterBackend  # type: ignore
-from rest_framework import filters, status, viewsets  # type: ignore
+from rest_framework import filters, mixins, viewsets  # type: ignore
 from rest_framework.decorators import (    # type: ignore
+    action,
     api_view,
     permission_classes
 )
-from rest_framework.decorators import action  # type: ignore
-from rest_framework.exceptions import MethodNotAllowed  # type: ignore
 from rest_framework.permissions import (  # type: ignore
     AllowAny,
     IsAuthenticated,
@@ -23,6 +21,7 @@ from api.permissions import (  # type: ignore
     IsAdminOrReadOnly,
     IsAuthorModeratorAdminOrReadOnly,
 )
+from api.v1.filters import TitleFilterSet
 from api.v1.serializers import (
     CategorySerializer,
     CommentSerializer,
@@ -36,37 +35,38 @@ from api.v1.serializers import (
 )
 from reviews.models import (
     Category,
-    Comment,
     Genre,
-    Review,
     Title,
+    Review,
     User,
+)
+from api_yamdb.settings import (
+    DEFAULT_FROM_EMAIL,
+    SUBJECT_CONFIRMATION_CODE,
 )
 
 
-class CreateDeleteOnlyMixin:
-    http_method_names = ['get', 'post', 'delete']
+class ListCreateDestroyViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    lookup_field = 'slug'
+    filter_backends = (filters.SearchFilter,)
+    search_fields = ('name',)
 
-    def retrieve(self, request, *args, **kwargs):
-        raise MethodNotAllowed(request.method)
 
-
-class CategoryViewSet(CreateDeleteOnlyMixin, viewsets.ModelViewSet):
+class CategoryViewSet(ListCreateDestroyViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
     permission_classes = (IsAdminOrReadOnly,)
-    lookup_field = 'slug'
-    search_fields = ('name',)
-    filter_backends = (filters.SearchFilter,)
 
 
-class GenreViewSet(CreateDeleteOnlyMixin, viewsets.ModelViewSet):
+class GenreViewSet(ListCreateDestroyViewSet):
     queryset = Genre.objects.all()
     serializer_class = GenreSerializer
     permission_classes = (IsAdminOrReadOnly,)
-    lookup_field = 'slug'
-    filter_backends = (filters.SearchFilter,)
-    search_fields = ('name',)
 
 
 @api_view(['POST'])
@@ -74,45 +74,41 @@ class GenreViewSet(CreateDeleteOnlyMixin, viewsets.ModelViewSet):
 def signup(request):
     serializer = SignupSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    username = serializer.validated_data['username']
-    email = serializer.validated_data['email']
-
     user, _ = User.objects.get_or_create(
-        username=username, defaults={'email': email},
+        username=serializer.validated_data['username'],
+        email=serializer.validated_data['email'],
     )
-    user.email = email
-    user.confirmation_code = get_random_string(30)
-    user.save()
 
+    confirmation_code = default_token_generator.make_token(user)
     send_mail(
-        'Код подтверждения YaMDb',
-        f'Ваш код подтверждения: {user.confirmation_code}',
-        'yamdb@example.com',
-        [email],
+        SUBJECT_CONFIRMATION_CODE,
+        f'Ваш код подтверждения: {confirmation_code}',
+        DEFAULT_FROM_EMAIL,
+        [user.email],
         fail_silently=False,
     )
-    return Response({'email': email, 'username': username})
+    return Response(serializer.data)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def get_token(request):
-    serializer = TokenSerializer(data=request.data)
+    context = {}
+    if request.data.get('username'):
+        context['user'] = get_object_or_404(
+            User,
+            username=request.data.get('username'),
+        )
+    serializer = TokenSerializer(
+        data=request.data,
+        context=context,
+    )
     serializer.is_valid(raise_exception=True)
-    username = serializer.validated_data['username']
-    try:
-        user = User.objects.get(username=username)
-    except User.DoesNotExist:
-        return Response(
-            {'detail': 'Пользователь не найден'},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    if user.confirmation_code != request.data.get('confirmation_code'):
-        return Response(
-            {'confirmation_code': 'Неверный код подтверждения'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    return Response({'token': str(AccessToken.for_user(user))})
+    return Response(
+        {'token': str(AccessToken.for_user(
+            context['user']
+        ))}
+    )
 
 
 class UserViewSet(viewsets.ModelViewSet):
@@ -129,49 +125,29 @@ class UserViewSet(viewsets.ModelViewSet):
         permission_classes=[IsAuthenticated],
     )
     def me(self, request):
-        if request.method == 'PATCH':
-            payload = {key: value for key, value in request.data.items()}
-            if not request.user.is_admin:
-                payload.pop('role', None)
+        if request.method == 'GET':
             serializer = UserSerializer(
                 request.user,
-                data=payload,
-                partial=True,
                 context={'request': request},
             )
-            serializer.is_valid(raise_exception=True)
-            serializer.save()
             return Response(serializer.data)
-        return Response(
-            UserSerializer(
-                request.user,
-                context={'request': request}
-            ).data
+        serializer = UserSerializer(
+            request.user,
+            data=request.data,
+            partial=True,
+            context={'request': request},
         )
-
-
-class TitleFilterSet(django_filters.FilterSet):
-    category = django_filters.CharFilter(field_name='category__slug')
-    genre = django_filters.CharFilter(
-        field_name='genre__slug',
-        method='filter_genre',
-    )
-    name = django_filters.CharFilter(
-        field_name='name',
-        lookup_expr='icontains'
-    )
-    year = django_filters.NumberFilter(field_name='year')
-
-    class Meta:
-        model = Title
-        fields = ('category', 'genre', 'name', 'year')
-
-    def filter_genre(self, queryset, name, value):
-        return queryset.filter(genre__slug=value).distinct()
+        serializer.is_valid(raise_exception=True)
+        serializer.save(role=request.user.role)
+        return Response(serializer.data)
 
 
 class TitleViewSet(viewsets.ModelViewSet):
-    queryset = Title.objects.all().annotate(rating=Avg('reviews__score'))
+    queryset = (
+        Title.objects.all()
+        .annotate(rating=Avg('reviews__score'))
+        .order_by('id')
+    )
     permission_classes = (IsAdminOrReadOnly,)
     filter_backends = (DjangoFilterBackend,)
     filterset_class = TitleFilterSet
@@ -183,42 +159,45 @@ class TitleViewSet(viewsets.ModelViewSet):
         return TitleWriteSerializer
 
 
-class ReviewViewSet(viewsets.ModelViewSet):
-    serializer_class = ReviewSerializer
+class TitleRelatedViewSet(viewsets.ModelViewSet):
     permission_classes = (IsAuthorModeratorAdminOrReadOnly,)
     http_method_names = ['get', 'post', 'patch', 'delete']
 
+    def get_title(self):
+        return get_object_or_404(
+            Title,
+            id=self.kwargs['title_id'],
+        )
+
+
+class ReviewViewSet(TitleRelatedViewSet):
+    serializer_class = ReviewSerializer
+
     def get_queryset(self):
-        title_id = self.kwargs['title_id']
-        return Review.objects.filter(title=title_id)
+        return self.get_title().reviews.all()
 
     def perform_create(self, serializer):
-        title = get_object_or_404(
-            Title,
-            id=self.kwargs['title_id']
-        )
         serializer.save(
             author=self.request.user,
-            title=title,
+            title=self.get_title(),
         )
 
 
-class CommentViewSet(viewsets.ModelViewSet):
+class CommentViewSet(TitleRelatedViewSet):
     serializer_class = CommentSerializer
-    permission_classes = (IsAuthorModeratorAdminOrReadOnly,)
-    http_method_names = ['get', 'post', 'patch', 'delete']
 
-    def get_queryset(self):
-        review_id = self.kwargs['review_id']
-        return Comment.objects.filter(review=review_id)
-
-    def perform_create(self, serializer):
-        review = get_object_or_404(
+    def get_review(self):
+        return get_object_or_404(
             Review,
             id=self.kwargs['review_id'],
-            title_id=self.kwargs['title_id'],
+            title=self.get_title()
         )
+
+    def get_queryset(self):
+        return self.get_review().comments.all()
+
+    def perform_create(self, serializer):
         serializer.save(
             author=self.request.user,
-            review=review,
+            review=self.get_review(),
         )

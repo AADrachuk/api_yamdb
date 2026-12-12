@@ -2,6 +2,10 @@ from django.urls import include, path  # type: ignore
 from rest_framework import routers  # type: ignore
 
 from api.v1 import views
+from api_yamdb.constants import (
+    ROUT_TITLE_ID_REGEX,
+    ROUT_REVIEW_ID_REGEX,
+)
 
 app_name = 'api'
 
@@ -10,25 +14,16 @@ router.register('categories', views.CategoryViewSet, basename='categories')
 router.register('genres', views.GenreViewSet, basename='genres')
 router.register('titles', views.TitleViewSet, basename='titles')
 router.register('users', views.UserViewSet, basename='users')
-
-reviews_list = views.ReviewViewSet.as_view({
-    'get': 'list',
-    'post': 'create'
-})
-reviews_detail = views.ReviewViewSet.as_view({
-    'get': 'retrieve',
-    'patch': 'partial_update',
-    'delete': 'destroy',
-})
-comments_list = views.CommentViewSet.as_view({
-    'get': 'list',
-    'post': 'create'
-})
-comments_detail = views.CommentViewSet.as_view({
-    'get': 'retrieve',
-    'patch': 'partial_update',
-    'delete': 'destroy',
-})
+router.register(
+    rf'titles/{ROUT_TITLE_ID_REGEX}/reviews',
+    views.ReviewViewSet,
+    basename='reviews',
+)
+router.register(
+    rf'titles/{ROUT_TITLE_ID_REGEX}/reviews/{ROUT_REVIEW_ID_REGEX}/comments',
+    views.CommentViewSet,
+    basename='comments',
+)
 
 urlpatterns = [
     path(
@@ -40,24 +35,6 @@ urlpatterns = [
         'auth/token/',
         views.get_token,
         name='token'
-    ),
-    path(
-        'titles/<int:title_id>/reviews/',
-        reviews_list, name='reviews-list'
-    ),
-    path(
-        'titles/<int:title_id>/reviews/<int:pk>/',
-        reviews_detail, name='reviews-detail',
-    ),
-    path(
-        'titles/<int:title_id>/reviews/<int:review_id>/comments/',
-        comments_list,
-        name='comments-list'
-    ),
-    path(
-        'titles/<int:title_id>/reviews/<int:review_id>/comments/<int:pk>/',
-        comments_detail,
-        name='comments-detail',
     ),
     path('', include(router.urls)),
 ]

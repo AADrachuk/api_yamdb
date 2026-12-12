@@ -1,7 +1,23 @@
 from django.contrib.auth import get_user_model  # type: ignore
+from django.contrib.auth.tokens import default_token_generator  # type: ignore
 from django.utils import timezone  # type: ignore
 from rest_framework import serializers  # type: ignore
 
+from api_yamdb.constants import (
+    EMAIL_DUPLICATE_ERROR,
+    EMAIL_MAX_LENGTH,
+    FORBIDDEN_USERNAME,
+    FORBIDDEN_USERNAME_ERROR,
+    MAX_SCORE,
+    MIN_SCORE,
+    NAME_MAX_LENGTH,
+    ONLY_ONE_REVIEW_ERROR,
+    SCORE_RANGE_ERROR,
+    TOKEN_VALIDATE_ERROR,
+    VALIDATE_YEAR_ERROR,
+    USERNAME_DUPLICATE_ERROR,
+    USERNAME_REGEX,
+)
 from reviews.models import Category, Comment, Genre, Review, Title
 
 User = get_user_model()
@@ -20,15 +36,18 @@ class GenreSerializer(serializers.ModelSerializer):
 
 
 class SignupSerializer(serializers.Serializer):
-    email = serializers.EmailField(max_length=254)
+    email = serializers.EmailField(
+        max_length=EMAIL_MAX_LENGTH,
+    )
     username = serializers.RegexField(
-        r'^[\w.@+-]+\Z', max_length=150,
+        USERNAME_REGEX,
+        max_length=NAME_MAX_LENGTH,
     )
 
     def validate_username(self, value):
-        if value.lower() == 'me':
+        if value == FORBIDDEN_USERNAME:
             raise serializers.ValidationError(
-                'Имя "me" использовать нельзя.'
+                FORBIDDEN_USERNAME_ERROR
             )
         return value
 
@@ -39,13 +58,13 @@ class SignupSerializer(serializers.Serializer):
             email=email
         ).exclude(username=username).exists():
             raise serializers.ValidationError(
-                {'email': 'Этот email уже занят другим пользователем.'}
+                {'email': EMAIL_DUPLICATE_ERROR}
             )
         if User.objects.filter(
             username=username
         ).exclude(email=email).exists():
             raise serializers.ValidationError(
-                {'username': 'Это имя уже занято.'}
+                {'username': USERNAME_DUPLICATE_ERROR}
             )
         return data
 
@@ -53,6 +72,15 @@ class SignupSerializer(serializers.Serializer):
 class TokenSerializer(serializers.Serializer):
     username = serializers.CharField(required=True)
     confirmation_code = serializers.CharField(required=True)
+
+    def validate(self, data):
+        user = self.context['user']
+        if not default_token_generator.check_token(
+            user,
+            data.get('confirmation_code')
+        ):
+            raise serializers.ValidationError(TOKEN_VALIDATE_ERROR)
+        return data
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -72,7 +100,7 @@ class UserSerializer(serializers.ModelSerializer):
 class TitleReadSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     genre = GenreSerializer(many=True, read_only=True)
-    rating = serializers.SerializerMethodField()
+    rating = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Title
@@ -80,16 +108,17 @@ class TitleReadSerializer(serializers.ModelSerializer):
             'id', 'name', 'year', 'rating', 'description', 'genre', 'category',
         )
 
-    def get_rating(self, obj):
-        return getattr(obj, 'rating', None)
-
 
 class TitleWriteSerializer(serializers.ModelSerializer):
+    year = serializers.IntegerField()
     category = serializers.SlugRelatedField(
-        slug_field='slug', queryset=Category.objects.all(),
+        slug_field='slug',
+        queryset=Category.objects.all(),
     )
     genre = serializers.SlugRelatedField(
-        slug_field='slug', many=True, queryset=Genre.objects.all(),
+        slug_field='slug',
+        many=True,
+        queryset=Genre.objects.all(),
     )
 
     class Meta:
@@ -98,27 +127,25 @@ class TitleWriteSerializer(serializers.ModelSerializer):
 
     def validate_year(self, value):
         if value > timezone.now().year:
-            raise serializers.ValidationError(
-                'Год выпуска не может быть из будущего.'
-            )
+            raise serializers.ValidationError(VALIDATE_YEAR_ERROR)
         return value
 
 
 class ReviewSerializer(serializers.ModelSerializer):
     author = serializers.SlugRelatedField(
-        slug_field='username', read_only=True,
+        slug_field='username',
+        read_only=True,
     )
+    score = serializers.IntegerField()
 
     class Meta:
         model = Review
         fields = ('id', 'text', 'author', 'score', 'pub_date')
-        read_only_fields = ('author', 'pub_date')
+        read_only_fields = ('author',)
 
     def validate_score(self, value):
-        if not 1 <= value <= 10:
-            raise serializers.ValidationError(
-                'Оценка должна быть от 1 до 10.'
-            )
+        if not MIN_SCORE <= value <= MAX_SCORE:
+            raise serializers.ValidationError(SCORE_RANGE_ERROR)
         return value
 
     def validate(self, data):
@@ -133,9 +160,7 @@ class ReviewSerializer(serializers.ModelSerializer):
                 author=request.user,
                 title_id=title_id,
             ).exists():
-                raise serializers.ValidationError(
-                    'На одно произведение можно оставить только один отзыв.'
-                )
+                raise serializers.ValidationError(ONLY_ONE_REVIEW_ERROR)
         return data
 
 
@@ -147,4 +172,4 @@ class CommentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Comment
         fields = ('id', 'text', 'author', 'pub_date')
-        read_only_fields = ('author', 'pub_date')
+        read_only_fields = ('author',)
