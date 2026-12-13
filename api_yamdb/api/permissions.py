@@ -24,11 +24,7 @@ class IsAdmin(BasePermission):
 
 
 class IsAuthorModeratorAdminOrReadOnly(BasePermission):
-    def has_permission(self, request, view):
-        return (
-            request.method in SAFE_METHODS
-            or request.user.is_authenticated
-        )
+    "Изменение только для автором, модераторов или администраторов."
 
     def has_object_permission(self, request, view, obj):
         return (

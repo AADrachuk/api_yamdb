@@ -20,13 +20,18 @@ class Command(BaseCommand):
     help = 'Наполняет БД данными из csv-файлов из static/data'
 
     def handle(self, *args, **options):
-        self.import_users()
-        self.import_categories()
-        self.import_genres()
-        self.import_titles()
-        self.import_genre_title()
-        self.import_reviews()
-        self.import_comments()
+        imports = {
+            (self.import_users),
+            (self.import_categories),
+            (self.import_genres),
+            (self.import_titles),
+            (self.import_genre_title),
+            (self.import_reviews),
+            (self.import_comments),
+        }
+        for filename, import_func in imports:
+            import_func()
+            self.stdout.write(f'{filename} импортирован')
         self.stdout.write(self.style.SUCCESS('Импорт данных завершён'))
 
     def read(self, filename):

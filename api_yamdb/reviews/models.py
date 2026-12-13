@@ -45,23 +45,6 @@ class BaseNameSlugModel(models.Model):
         return self.name
 
 
-class BaseReviewComment(models.Model):
-    """Абстрактная модель для отзывов и комментариев."""
-
-    text = models.TextField('Текст')
-    pub_date = models.DateTimeField(
-        'Дата публикации',
-        auto_now_add=True,
-    )
-
-    class Meta:
-        abstract = True
-        ordering = ('pub_date',)
-
-    def __str__(self):
-        return self.text
-
-
 class User(AbstractUser):
     username = models.CharField(
         'Имя пользователя',
@@ -85,6 +68,13 @@ class User(AbstractUser):
     )
     bio = models.TextField('Биография', blank=True)
 
+    class Meta(AbstractUser.Meta):
+        verbose_name = 'Пользователь'
+        verbose_name_plural = 'Пользователи'
+
+    def __str__(self):
+        return self.username
+
     @property
     def is_admin(self):
         return self.role == ROLE_ADMIN or self.is_superuser
@@ -93,12 +83,27 @@ class User(AbstractUser):
     def is_moderator(self):
         return self.role == ROLE_MODERATOR
 
-    class Meta(AbstractUser.Meta):
-        verbose_name = 'Пользователь'
-        verbose_name_plural = 'Пользователи'
+
+class BaseReviewComment(models.Model):
+    """Абстрактная модель для отзывов и комментариев."""
+
+    text = models.TextField('Текст')
+    pub_date = models.DateTimeField(
+        'Дата публикации',
+        auto_now_add=True,
+    )
+    author = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        verbose_name='Автор',
+    )
+
+    class Meta:
+        abstract = True
+        ordering = ('pub_date',)
 
     def __str__(self):
-        return self.username
+        return self.text
 
 
 class Category(BaseNameSlugModel):
@@ -159,13 +164,6 @@ class Review(BaseReviewComment):
         Title,
         on_delete=models.CASCADE,
         verbose_name='Произведение',
-        related_name='reviews',
-    )
-    author = models.ForeignKey(
-        User,
-        on_delete=models.CASCADE,
-        verbose_name='Автор',
-        related_name='reviews',
     )
     score = models.PositiveSmallIntegerField(
         'Оценка',
@@ -196,15 +194,9 @@ class Comment(BaseReviewComment):
         Review,
         on_delete=models.CASCADE,
         verbose_name='Отзыв',
-        related_name='comments',
-    )
-    author = models.ForeignKey(
-        User,
-        on_delete=models.CASCADE,
-        verbose_name='Автор',
-        related_name='comments',
     )
 
     class Meta(BaseReviewComment.Meta):
         verbose_name = 'Комментарий'
         verbose_name_plural = 'Комментарии'
+        default_related_name = 'comments'

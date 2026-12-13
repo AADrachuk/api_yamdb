@@ -100,7 +100,7 @@ class UserSerializer(serializers.ModelSerializer):
 class TitleReadSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     genre = GenreSerializer(many=True, read_only=True)
-    rating = serializers.IntegerField(read_only=True)
+    rating = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Title
@@ -130,6 +130,12 @@ class TitleWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(VALIDATE_YEAR_ERROR)
         return value
 
+    def to_representation(self, instance):
+        return TitleReadSerializer(
+            instance,
+            context=self.context,
+        ).data
+
 
 class ReviewSerializer(serializers.ModelSerializer):
     author = serializers.SlugRelatedField(
@@ -141,7 +147,6 @@ class ReviewSerializer(serializers.ModelSerializer):
     class Meta:
         model = Review
         fields = ('id', 'text', 'author', 'score', 'pub_date')
-        read_only_fields = ('author',)
 
     def validate_score(self, value):
         if not MIN_SCORE <= value <= MAX_SCORE:
@@ -172,4 +177,3 @@ class CommentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Comment
         fields = ('id', 'text', 'author', 'pub_date')
-        read_only_fields = ('author',)

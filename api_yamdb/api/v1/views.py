@@ -12,6 +12,7 @@ from rest_framework.decorators import (    # type: ignore
 from rest_framework.permissions import (  # type: ignore
     AllowAny,
     IsAuthenticated,
+    IsAuthenticatedOrReadOnly,
 )
 from rest_framework.response import Response  # type: ignore
 from rest_framework_simplejwt.tokens import AccessToken  # type: ignore
@@ -55,18 +56,17 @@ class ListCreateDestroyViewSet(
     lookup_field = 'slug'
     filter_backends = (filters.SearchFilter,)
     search_fields = ('name',)
+    permission_classes = (IsAdminOrReadOnly,)
 
 
 class CategoryViewSet(ListCreateDestroyViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
-    permission_classes = (IsAdminOrReadOnly,)
 
 
 class GenreViewSet(ListCreateDestroyViewSet):
     queryset = Genre.objects.all()
     serializer_class = GenreSerializer
-    permission_classes = (IsAdminOrReadOnly,)
 
 
 @api_view(['POST'])
@@ -75,8 +75,7 @@ def signup(request):
     serializer = SignupSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     user, _ = User.objects.get_or_create(
-        username=serializer.validated_data['username'],
-        email=serializer.validated_data['email'],
+        **serializer.validated_data,
     )
 
     confirmation_code = default_token_generator.make_token(user)
@@ -94,10 +93,10 @@ def signup(request):
 @permission_classes([AllowAny])
 def get_token(request):
     context = {}
-    if request.data.get('username'):
+    if username := request.data.get('username'):
         context['user'] = get_object_or_404(
             User,
-            username=request.data.get('username'),
+            username=username,
         )
     serializer = TokenSerializer(
         data=request.data,
@@ -105,9 +104,7 @@ def get_token(request):
     )
     serializer.is_valid(raise_exception=True)
     return Response(
-        {'token': str(AccessToken.for_user(
-            context['user']
-        ))}
+        {'token': str(AccessToken.for_user(context['user']))}
     )
 
 
@@ -160,7 +157,10 @@ class TitleViewSet(viewsets.ModelViewSet):
 
 
 class TitleRelatedViewSet(viewsets.ModelViewSet):
-    permission_classes = (IsAuthorModeratorAdminOrReadOnly,)
+    permission_classes = (
+        IsAuthenticatedOrReadOnly,
+        IsAuthorModeratorAdminOrReadOnly
+    )
     http_method_names = ['get', 'post', 'patch', 'delete']
 
     def get_title(self):
@@ -171,6 +171,7 @@ class TitleRelatedViewSet(viewsets.ModelViewSet):
 
 
 class ReviewViewSet(TitleRelatedViewSet):
+    queryset = Review.objects.all()
     serializer_class = ReviewSerializer
 
     def get_queryset(self):
